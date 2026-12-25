@@ -79,3 +79,12 @@ Natural-language service discovery and a tenant-scoped FAQ/booking assistant. Th
 | 7 AI | Adapter, assistant, fallback, mocked-provider tests |
 | 8 Frontend | Customer, technician, admin screens |
 | 9-12 | Redis if needed, security pass, deployment, documentation |
+
+## Authentication design (Phase 3, implemented)
+
+- Argon2id password hashes; an unknown email costs the same as a wrong password and returns the same error.
+- Access token: HS256 JWT, 15 minutes, claims `sub`, `role`, optional `tid`, `iss`, `iat`, `exp`, `jti`. The algorithm is fixed server-side and `none` is rejected.
+- The token is only a hint: every request re-checks the user, membership and tenant status in the database, so disabling any of them takes effect at once.
+- Role and tenant are derived from the database at login. A client-supplied `tenant_id` can only select one of the user's own active memberships.
+- Refresh tokens: random, stored as SHA-256 hashes, single-use. Presenting a rotated-out token revokes the whole family (theft response).
+- Users with no memberships are customers; staff roles live on `tenant_memberships`; platform admin is a flag on `users`.

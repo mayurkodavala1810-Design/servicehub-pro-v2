@@ -9,6 +9,8 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.modules.auth.router import auth_error_response
+from app.modules.auth.service import AuthError
 
 
 def create_app() -> FastAPI:
@@ -36,6 +38,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
 
     register_exception_handlers(app)
+    app.add_exception_handler(AuthError, lambda _req, exc: auth_error_response(exc))  # type: ignore[arg-type]
     app.include_router(health_router)
     app.include_router(api_v1_router, prefix="/api/v1")
     return app

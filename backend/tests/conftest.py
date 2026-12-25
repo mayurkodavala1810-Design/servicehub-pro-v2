@@ -9,8 +9,12 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.db.base import Base  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.modules.auth import models as _auth_models  # noqa: E402, F401
+from app.modules.tenants import models as _tenant_models  # noqa: E402, F401
+from app.modules.users import models as _user_models  # noqa: E402, F401
 
 
 @pytest.fixture
@@ -24,6 +28,7 @@ def sqlite_session_factory():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+    Base.metadata.create_all(engine)
     return sessionmaker(bind=engine)
 
 

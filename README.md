@@ -8,14 +8,27 @@ ServiceHub Pro is an AI-powered, multi-tenant SaaS platform that connects custom
 
 | Area | Status |
 |---|---|
-| Backend foundation (config, logging, error format, health endpoints, DB session, Alembic) | Implemented, 15 automated tests passing |
-| CI workflow (lint, migrations, tests) | Written, not yet run on GitHub |
-| Docker Compose dev environment | Written, config validated, **not yet run** |
-| Authentication, RBAC, multi-tenancy | Planned (Phases 3-4) |
+| Backend foundation (config, logging, error format, health endpoints, DB session, Alembic) | Implemented and verified (CI green) |
+| CI workflow (lint, migrations, tests) | Passing on GitHub |
+| Docker Compose dev environment | Verified: containers healthy, `/health/ready` returns OK |
+| Authentication: register (customer), login, refresh rotation with reuse detection, logout, `/me`; Argon2id; central permissions | Implemented, 49 automated tests passing (CI result pending first run) |
+| Tenant management API, row-level security | Planned (Phase 4); only the tenant/membership tables and login context exist |
 | Services, technicians, bookings, payments, reviews | Planned (Phases 5-6) |
 | AI assistant | Planned (Phase 7) |
 | React frontend | Planned (Phase 8) |
 | Redis | Deferred until needed |
+
+## Authentication API (`/api/v1/auth`)
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /register` | Self-service customer signup (staff are created by admins, Phase 4) |
+| `POST /login` | Returns a 15-minute access token and a 7-day rotating refresh token |
+| `POST /refresh` | Exchanges a refresh token for a new pair; replaying an old one revokes the session |
+| `POST /logout` | Revokes the refresh-token family (idempotent) |
+| `GET /me` | The verified caller: id, role, tenant |
+
+Not done yet: login rate limiting, password reset, email verification, refresh tokens in httpOnly cookies.
 
 ## Repository layout
 

@@ -8,8 +8,10 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import get_settings
 from app.db.base import Base
 
-# Import model modules here as they are created so autogenerate can see them, e.g.:
-# from app.modules.tenants import models  # noqa: F401
+# Import every model module so autogenerate can see its tables.
+from app.modules.auth import models as _auth_models  # noqa: F401, E402
+from app.modules.tenants import models as _tenant_models  # noqa: F401, E402
+from app.modules.users import models as _user_models  # noqa: F401, E402
 
 config = context.config
 if config.config_file_name is not None:

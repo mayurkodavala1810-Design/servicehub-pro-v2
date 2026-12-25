@@ -7,6 +7,7 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_DB_PASSWORD_MARKER = "servicehub:servicehub@"  # noqa: S105 - dev default, rejected in production
+_DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"  # noqa: S105 - rejected in production
 
 
 class Settings(BaseSettings):
@@ -23,6 +24,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://servicehub:servicehub@localhost:5432/servicehub"
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:5173"
+    # JWT signing key (HS256). Generate one with: python -c "import secrets;
+    # print(secrets.token_urlsafe(48))"
+    jwt_secret: str = _DEV_JWT_SECRET
+    access_token_minutes: int = 15
+    refresh_token_days: int = 7
 
     @property
     def is_production(self) -> bool:
@@ -34,9 +40,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _reject_unsafe_production_config(self) -> "Settings":
+        if len(self.jwt_secret) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.is_production:
             if _DEFAULT_DB_PASSWORD_MARKER in self.database_url:
                 raise ValueError("DATABASE_URL uses the development default password in production")
+            if self.jwt_secret == _DEV_JWT_SECRET:
+                raise ValueError("JWT_SECRET uses the development default in production")
             if "*" in self.cors_origin_list:
                 raise ValueError("CORS_ORIGINS must not contain '*' in production")
         return self
