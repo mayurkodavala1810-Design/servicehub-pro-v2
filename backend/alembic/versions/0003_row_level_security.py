@@ -8,7 +8,8 @@ Creates the non-owner role the API connects as, the helper functions that read t
 tenant context, and the policies on tenant-scoped tables.
 
 Run as the database owner (DATABASE_URL). Creating a role needs CREATEROLE or superuser; on a
-managed database, create the role once by hand and this step will just reuse it.
+managed database, create the role once by hand and this step will just reuse it (its password
+is never changed by a migration).
 """
 
 import re
@@ -36,20 +37,24 @@ def _password_literal() -> str:
 
 def upgrade() -> None:
     # --- restricted role: not superuser, cannot bypass RLS, owns nothing -------------------------
+    # The password is set ONLY when the role is first created. A role is shared by every database
+    # on the server, so overwriting an existing role's password here (for example while a test
+    # creates a throwaway database) would lock the real application out. To rotate it later, run
+    # ALTER ROLE servicehub_app PASSWORD '...' and update APP_DB_PASSWORD / APP_DATABASE_URL.
     op.execute(
         f"""
         DO $$
         BEGIN
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN
-                CREATE ROLE {APP_ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+                CREATE ROLE {APP_ROLE} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS
+                    PASSWORD {_password_literal()};
             END IF;
         END
         $$;
         """
     )
-    op.execute(
-        f"ALTER ROLE {APP_ROLE} WITH LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD {_password_literal()}"
-    )
+    # Always enforce the safety attributes, even on a pre-existing role (password untouched).
+    op.execute(f"ALTER ROLE {APP_ROLE} WITH LOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS")
     op.execute(f"GRANT USAGE ON SCHEMA public TO {APP_ROLE}")
     op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {APP_ROLE}")
     op.execute(f"REVOKE ALL ON alembic_version FROM {APP_ROLE}")

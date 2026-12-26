@@ -9,6 +9,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.core.config import get_settings  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import create_app  # noqa: E402
@@ -58,7 +59,6 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 
 RLS_TEST_DB = "servicehub_rls_test"
-RLS_TEST_APP_PASSWORD = "rls-test-app-password"  # noqa: S105
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
@@ -66,6 +66,16 @@ def _owner_url() -> str:
     return os.environ.get(
         "DATABASE_URL", "postgresql+psycopg://servicehub:servicehub@127.0.0.1:5432/servicehub"
     )
+
+
+def _role_password_hash(conn) -> str | None:
+    """The stored password hash of the app role (None if the role or the privilege is missing)."""
+    try:
+        return conn.execute(
+            text("SELECT rolpassword FROM pg_authid WHERE rolname = 'servicehub_app'")
+        ).scalar()
+    except Exception:
+        return None
 
 
 @pytest.fixture(scope="session")
@@ -81,11 +91,15 @@ def pg_urls():
         pytest.skip(f"PostgreSQL not available for RLS tests: {exc.__class__.__name__}")
 
     owner_test = owner.set(database=RLS_TEST_DB)
+    # Use the real configured app-role password. The role is shared by every database on the
+    # server, so tests must never give it a different password (that locked the dev API out).
+    app_password = get_settings().app_db_password
+    with admin_engine.connect() as conn:
+        before = _role_password_hash(conn)
     env = {
         **os.environ,
         "ENVIRONMENT": "test",
         "DATABASE_URL": owner_test.render_as_string(hide_password=False),
-        "APP_DB_PASSWORD": RLS_TEST_APP_PASSWORD,
     }
     result = subprocess.run(  # noqa: S603 - fixed arguments, test-only
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -98,7 +112,11 @@ def pg_urls():
     if result.returncode != 0:
         pytest.fail(f"alembic upgrade failed:\n{result.stderr[-2000:]}")
 
-    app_test = owner_test.set(username="servicehub_app", password=RLS_TEST_APP_PASSWORD)
+    with admin_engine.connect() as conn:
+        after = _role_password_hash(conn)
+    assert before == after or before is None, "tests changed the shared servicehub_app password"
+
+    app_test = owner_test.set(username="servicehub_app", password=app_password)
     yield {"owner": owner_test, "app": app_test}
 
     with admin_engine.connect() as conn:
