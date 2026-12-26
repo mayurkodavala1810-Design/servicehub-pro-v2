@@ -23,6 +23,9 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-servicehub}:${POSTGRES_PASSWORD:-servicehub}@db:5432/${POSTGRES_DB:-servicehub}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-0123456789}
+      # The API runs as a restricted role so row-level security applies; the migration creates it.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-servicehub_app_dev}
+      APP_DATABASE_URL: postgresql+psycopg://servicehub_app:${APP_DB_PASSWORD:-servicehub_app_dev}@db:5432/${POSTGRES_DB:-servicehub}
     depends_on:
       db:
         condition: service_healthy

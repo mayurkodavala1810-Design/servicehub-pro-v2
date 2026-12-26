@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import (
     as_utc,
@@ -20,17 +21,15 @@ from app.core.security import (
     verify_dummy_password,
     verify_password,
 )
+from app.db.rls import set_rls_context
 from app.modules.auth.models import RefreshToken
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.tenants.models import TENANT_STATUS_ACTIVE, Tenant, TenantMembership
 from app.modules.users.models import User
 
 
-class AuthError(Exception):
-    def __init__(self, status_code: int, code: str, message: str):
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+class AuthError(AppError):
+    """Kept as a distinct type so callers can tell authentication failures apart."""
 
 
 INVALID_CREDENTIALS = AuthError(401, "invalid_credentials", "Invalid email or password")
@@ -47,18 +46,28 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def register_customer(db: Session, data: RegisterRequest) -> User:
+def add_user(
+    db: Session, *, email: str, password: str, full_name: str, platform_admin: bool = False
+) -> User:
+    """Insert a user and flush (not commit), so callers can add related rows atomically."""
     user = User(
-        email=normalize_email(data.email),
-        password_hash=hash_password(data.password),
-        full_name=data.full_name,
+        email=normalize_email(email),
+        password_hash=hash_password(password),
+        full_name=full_name,
+        is_platform_admin=platform_admin,
     )
     db.add(user)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
         raise AuthError(409, "email_taken", "An account with this email already exists") from None
+    return user
+
+
+def register_customer(db: Session, data: RegisterRequest) -> User:
+    user = add_user(db, email=data.email, password=data.password, full_name=data.full_name)
+    db.commit()
     return user
 
 
@@ -133,6 +142,8 @@ def login(db: Session, data: LoginRequest) -> TokenResponse:
     if not verify_password(data.password, user.password_hash) or not user.is_active:
         raise INVALID_CREDENTIALS
 
+    # Credentials verified: let row-level security show this user their own memberships.
+    set_rls_context(db, user_id=user.id)
     context = resolve_context(db, user, data.tenant_id)
     if context is None:
         raise AuthError(403, "not_a_member", "You do not have access to that tenant")
@@ -162,6 +173,7 @@ def refresh(db: Session, refresh_token: str) -> TokenResponse:
     if as_utc(row.expires_at) <= utcnow():
         raise INVALID_REFRESH
 
+    set_rls_context(db, user_id=row.user_id)
     user = db.get(User, row.user_id)
     if user is None or not user.is_active:
         _revoke_family(db, row.family_id)

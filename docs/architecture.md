@@ -88,3 +88,25 @@ Natural-language service discovery and a tenant-scoped FAQ/booking assistant. Th
 - Role and tenant are derived from the database at login. A client-supplied `tenant_id` can only select one of the user's own active memberships.
 - Refresh tokens: random, stored as SHA-256 hashes, single-use. Presenting a rotated-out token revokes the whole family (theft response).
 - Users with no memberships are customers; staff roles live on `tenant_memberships`; platform admin is a flag on `users`.
+
+## Tenant isolation (Phase 4, implemented for `tenants` and `tenant_memberships`)
+
+Two independent layers:
+
+1. **Application layer.** The tenant comes from the verified token and the database (membership + tenant status are re-checked on every request). Services filter by `principal.tenant_id`. Request bodies have no `tenant_id` field.
+2. **Database layer (PostgreSQL row-level security).** The API connects as `servicehub_app`: not a superuser, no `BYPASSRLS`, not the table owner. Migrations run as the owner. Tables use `ENABLE` and `FORCE ROW LEVEL SECURITY`.
+
+How the database learns who is calling: after credentials are verified, `set_rls_context()` stores the user, tenant and platform flag on the session, and runs `set_config(..., is_local => true)`. The settings are transaction-local, so PostgreSQL clears them at commit or rollback and a pooled connection cannot carry them to another request. A SQLAlchemy `after_begin` hook re-applies them at the start of every transaction, so a service that commits mid-request stays scoped. With no context, every policy evaluates to "no rows".
+
+Policies:
+
+| Table | Read | Write |
+|---|---|---|
+| `tenant_memberships` | my tenant's rows, my own rows (needed at login), or platform admin | my tenant only, or platform admin |
+| `tenants` | my tenant, tenants I am a member of, or platform admin | platform admin only |
+
+`users` is a global identity table and has no policy. Adding a tenant-scoped table means adding its policy in the same migration.
+
+Verified by tests on real PostgreSQL: the app role is unprivileged; no context returns nothing; Tenant A cannot read, insert, update, delete or move rows of Tenant B; context survives commits; context does not leak through a reused pooled connection; and an endpoint that forgets its tenant filter still cannot leak (RLS alone stops it). Turning RLS off makes 10 of those 14 tests fail, which shows they detect a regression.
+
+Operational notes: creating the role needs superuser or `CREATEROLE` (the Docker and CI `POSTGRES_USER` is a superuser). On a managed database, create `servicehub_app` once by hand. In production, `APP_DATABASE_URL` must differ from `DATABASE_URL` and the development passwords are rejected.

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.permissions import Permission, Role, has_permission
 from app.core.security import TokenError, decode_access_token
+from app.db.rls import set_rls_context
 from app.db.session import get_db
 from app.modules.tenants.models import TENANT_STATUS_ACTIVE, Tenant, TenantMembership
 from app.modules.users.models import User
@@ -52,7 +53,9 @@ def get_principal(
         raise _unauthorized() from None
 
     # The token is only a hint: re-verify against the database on every request, so disabling a
-    # user or membership takes effect immediately.
+    # user or membership takes effect immediately. Until verified, grant row-level security only
+    # "my own rows" visibility (enough to look up this user's memberships).
+    set_rls_context(db, user_id=user_id)
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise _unauthorized()
@@ -80,6 +83,13 @@ def get_principal(
         if membership is None:
             raise _unauthorized()
 
+    # Verified: from here on, every query on this session is confined to this tenant (or platform).
+    set_rls_context(
+        db,
+        user_id=user.id,
+        tenant_id=tenant_id,
+        platform=role is Role.PLATFORM_ADMIN,
+    )
     return Principal(user.id, user.email, user.full_name, role, tenant_id)
 
 

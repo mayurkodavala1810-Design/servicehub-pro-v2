@@ -8,6 +8,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.logging import request_id_ctx
 
 
+class AppError(Exception):
+    """A business-rule failure with a stable machine-readable code."""
+
+    def __init__(self, status_code: int, code: str, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
 def _body(code: str, message: str, details: list[dict[str, object]] | None = None) -> dict:
     error: dict[str, object] = {
         "code": code,
@@ -39,6 +49,14 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError) 
     )
 
 
+async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(
+        status_code=exc.status_code, content=_body(exc.code, exc.message), headers=headers
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]

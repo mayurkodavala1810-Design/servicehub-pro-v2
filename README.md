@@ -12,7 +12,7 @@ ServiceHub Pro is an AI-powered, multi-tenant SaaS platform that connects custom
 | CI workflow (lint, migrations, tests) | Passing on GitHub |
 | Docker Compose dev environment | Verified: containers healthy, `/health/ready` returns OK |
 | Authentication: register (customer), login, refresh rotation with reuse detection, logout, `/me`; Argon2id; central permissions | Implemented, 49 automated tests passing (CI result pending first run) |
-| Tenant management API, row-level security | Planned (Phase 4); only the tenant/membership tables and login context exist |
+| Multi-tenancy: tenant management (platform admin), staff management (tenant admin), PostgreSQL row-level security on `tenants` and `tenant_memberships`, restricted DB role | Implemented, 86 automated tests passing (14 run against real PostgreSQL); CI result pending first run |
 | Services, technicians, bookings, payments, reviews | Planned (Phases 5-6) |
 | AI assistant | Planned (Phase 7) |
 | React frontend | Planned (Phase 8) |
@@ -29,6 +29,26 @@ ServiceHub Pro is an AI-powered, multi-tenant SaaS platform that connects custom
 | `GET /me` | The verified caller: id, role, tenant |
 
 Not done yet: login rate limiting, password reset, email verification, refresh tokens in httpOnly cookies.
+
+## Multi-tenancy API
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `POST/GET /api/v1/tenants`, `GET/PATCH /api/v1/tenants/{id}` | Platform admin | Create a company with its first admin, list, rename, suspend/reactivate |
+| `POST/GET /api/v1/tenant/members`, `PATCH /api/v1/tenant/members/{id}` | Tenant admin | Create technicians/admins, list, deactivate staff in **their own** tenant |
+
+Create the first platform administrator (prompts for a password):
+
+```bash
+docker compose exec backend python -m app.cli create-platform-admin you@example.com "Your Name"
+```
+
+Isolation is enforced twice: queries filter by the caller's verified tenant, and PostgreSQL row-level
+security independently hides other tenants' rows (see [docs/architecture.md](docs/architecture.md)).
+Rows other tenants own are indistinguishable from rows that do not exist (404).
+
+Known limits: only `tenants` and `tenant_memberships` are tenant-scoped so far; each later table
+(services, bookings, ...) must get its own policy in its migration. No audit log yet.
 
 ## Repository layout
 
@@ -84,7 +104,9 @@ alembic upgrade head
 pytest
 ```
 
-The test that talks to a real database is skipped automatically when PostgreSQL is not reachable at `DATABASE_URL`.
+The row-level-security tests need a PostgreSQL server where `DATABASE_URL` (the owner role) may create
+databases and roles; they create and drop a throwaway database and are skipped if none is reachable.
+Other tests run on in-memory SQLite.
 
 ## Security notes
 

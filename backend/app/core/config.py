@@ -7,6 +7,7 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_DB_PASSWORD_MARKER = "servicehub:servicehub@"  # noqa: S105 - dev default, rejected in production
+_DEV_APP_DB_PASSWORD = "servicehub_app_dev"  # noqa: S105 - dev default, rejected in production
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"  # noqa: S105 - rejected in production
 
 
@@ -22,6 +23,12 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
     database_url: str = "postgresql+psycopg://servicehub:servicehub@localhost:5432/servicehub"
+    # The API connects as this restricted role (not owner, no BYPASSRLS) so row-level security
+    # is enforced. DATABASE_URL (owner) is used only by migrations.
+    app_db_password: str = _DEV_APP_DB_PASSWORD
+    app_database_url: str = (
+        f"postgresql+psycopg://servicehub_app:{_DEV_APP_DB_PASSWORD}@localhost:5432/servicehub"
+    )
     # Comma-separated list of allowed browser origins.
     cors_origins: str = "http://localhost:5173"
     # JWT signing key (HS256). Generate one with: python -c "import secrets;
@@ -45,6 +52,14 @@ class Settings(BaseSettings):
         if self.is_production:
             if _DEFAULT_DB_PASSWORD_MARKER in self.database_url:
                 raise ValueError("DATABASE_URL uses the development default password in production")
+            if self.app_db_password == _DEV_APP_DB_PASSWORD:
+                raise ValueError("APP_DB_PASSWORD uses the development default in production")
+            if _DEV_APP_DB_PASSWORD in self.app_database_url:
+                raise ValueError("APP_DATABASE_URL uses the development password in production")
+            if self.app_database_url == self.database_url:
+                raise ValueError(
+                    "APP_DATABASE_URL must differ from DATABASE_URL (RLS needs a non-owner role)"
+                )
             if self.jwt_secret == _DEV_JWT_SECRET:
                 raise ValueError("JWT_SECRET uses the development default in production")
             if "*" in self.cors_origin_list:

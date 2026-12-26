@@ -1,8 +1,6 @@
 from fastapi import APIRouter, Depends, Response
-from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.logging import request_id_ctx
 from app.db.session import get_db
 from app.modules.auth import service
 from app.modules.auth.dependencies import Principal, get_principal
@@ -13,24 +11,8 @@ from app.modules.auth.schemas import (
     RegisterRequest,
     TokenResponse,
 )
-from app.modules.auth.service import AuthError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-def auth_error_response(exc: AuthError) -> JSONResponse:
-    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
-    return JSONResponse(
-        status_code=exc.status_code,
-        headers=headers,
-        content={
-            "error": {
-                "code": exc.code,
-                "message": exc.message,
-                "request_id": request_id_ctx.get(),
-            }
-        },
-    )
 
 
 @router.post("/register", response_model=MeResponse, status_code=201)
