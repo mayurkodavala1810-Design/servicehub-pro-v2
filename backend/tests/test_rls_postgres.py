@@ -24,9 +24,10 @@ from tests.helpers import PASSWORD, auth_header, login
 
 @pytest.fixture
 def world(pg_engines):
-    """Two tenants, an admin in each, one user who works for both, and one customer."""
+    """Two active tenants + one suspended; an admin in each active one; one user working for
+    both; one customer."""
     owner, app_engine = pg_engines
-    ids = {name: uuid.uuid4() for name in ("ta", "tb", "ua", "ub", "uboth", "ucust")}
+    ids = {name: uuid.uuid4() for name in ("ta", "tb", "tc", "ua", "ub", "uboth", "ucust")}
     pw = hash_password(PASSWORD)
     with owner.begin() as conn:
         for key, slug in (("ta", "tenant-a"), ("tb", "tenant-b")):
@@ -34,6 +35,13 @@ def world(pg_engines):
                 text("INSERT INTO tenants (id, name, slug, status) VALUES (:i, :n, :s, 'active')"),
                 {"i": ids[key], "n": slug, "s": slug},
             )
+        conn.execute(
+            text(
+                "INSERT INTO tenants (id, name, slug, status)"
+                " VALUES (:i, 'c', 'tenant-c', 'suspended')"
+            ),
+            {"i": ids["tc"]},
+        )
         for key, email in (
             ("ua", "admin-a@example.com"),
             ("ub", "admin-b@example.com"),
@@ -102,8 +110,10 @@ def test_tenant_context_sees_only_its_own_rows_even_when_asking_for_another(worl
         set_rls_context(session, user_id=ids["ua"], tenant_id=ids["ta"])
         assert count(session, "tenant_memberships") == 2  # admin A + the shared technician
         assert count(session, "tenant_memberships", "tenant_id = :t", t=ids["tb"]) == 0
-        assert count(session, "tenants") == 1
-        assert count(session, "tenants", "id = :t", t=ids["tb"]) == 0
+        # Active tenants are public marketplace data, so B's row is visible; the suspended one
+        # is not; and B's memberships (the private part) stay hidden (asserted above).
+        assert count(session, "tenants") == 2
+        assert count(session, "tenants", "id = :t", t=ids["tc"]) == 0
         assert count(session, "users") == 4  # users are global identities, not tenant-scoped
 
 
@@ -178,11 +188,12 @@ def test_user_context_sees_only_that_users_own_memberships(world):
         set_rls_context(session, user_id=ids["uboth"])
         assert count(session, "tenant_memberships") == 2
         assert count(session, "tenant_memberships", "user_id <> :u", u=ids["uboth"]) == 0
-        assert count(session, "tenants") == 2  # both tenants they belong to
+        assert count(session, "tenants") == 2  # both active tenants (their own, and public)
     with Session(app_engine) as session:
         set_rls_context(session, user_id=ids["ucust"])  # a customer belongs to nothing
         assert count(session, "tenant_memberships") == 0
-        assert count(session, "tenants") == 0
+        assert count(session, "tenants") == 2  # active tenants only; the suspended one is hidden
+        assert count(session, "tenants", "id = :t", t=ids["tc"]) == 0
 
 
 def test_platform_context_sees_and_writes_everything(world):
@@ -190,13 +201,13 @@ def test_platform_context_sees_and_writes_everything(world):
     with Session(app_engine) as session:
         set_rls_context(session, user_id=ids["ucust"], platform=True)
         assert count(session, "tenant_memberships") == 4
-        assert count(session, "tenants") == 2
+        assert count(session, "tenants") == 3
         session.execute(
             text("INSERT INTO tenants (id, name, slug, status) VALUES (:i, 'c', 'c', 'active')"),
             {"i": uuid.uuid4()},
         )
         session.commit()
-        assert count(session, "tenants") == 3
+        assert count(session, "tenants") == 4
 
 
 def test_context_survives_a_mid_request_commit(world):
@@ -338,6 +349,13 @@ def test_rls_alone_stops_a_leak_when_the_endpoint_forgets_its_tenant_filter(pg_c
     leaked = client.get("/_test/buggy-unfiltered-members", headers=boss_a).json()
     assert set(leaked) == {tenant_a["id"]}, "RLS must hide tenant B even with no WHERE clause"
     assert tenant_b["id"] not in leaked
+    # Active tenants are public marketplace data, so both are visible by design...
+    assert sorted(client.get("/_test/buggy-unfiltered-tenants", headers=boss_a).json()) == [
+        "alpha",
+        "beta",
+    ]
+    # ...but once B is suspended, RLS hides it from A even though the endpoint has no filter.
+    client.patch(f"/api/v1/tenants/{tenant_b['id']}", json={"status": "suspended"}, headers=root)
     assert client.get("/_test/buggy-unfiltered-tenants", headers=boss_a).json() == ["alpha"]
     # The platform admin legitimately sees both.
     both = client.get("/_test/buggy-unfiltered-tenants", headers=root).json()

@@ -26,6 +26,8 @@ class Permission(StrEnum):
     REVIEWS_CREATE = "reviews:create"
     JOBS_READ_ASSIGNED = "jobs:read_assigned"
     JOBS_UPDATE_ASSIGNED = "jobs:update_assigned"
+    TECHNICIAN_PROFILE_OWN = "technician:profile_own"
+    ADDRESSES_MANAGE_OWN = "addresses:manage_own"
     TENANT_USERS_MANAGE = "tenant:users_manage"
     TENANT_SERVICES_MANAGE = "tenant:services_manage"
     TENANT_TECHNICIANS_MANAGE = "tenant:technicians_manage"
@@ -49,9 +51,12 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             P.BOOKINGS_CANCEL_OWN,
             P.PAYMENTS_READ_OWN,
             P.REVIEWS_CREATE,
+            P.ADDRESSES_MANAGE_OWN,
         }
     ),
-    Role.TECHNICIAN: frozenset(_BROWSE | {P.JOBS_READ_ASSIGNED, P.JOBS_UPDATE_ASSIGNED}),
+    Role.TECHNICIAN: frozenset(
+        _BROWSE | {P.JOBS_READ_ASSIGNED, P.JOBS_UPDATE_ASSIGNED, P.TECHNICIAN_PROFILE_OWN}
+    ),
     Role.TENANT_ADMIN: frozenset(
         _BROWSE
         | {

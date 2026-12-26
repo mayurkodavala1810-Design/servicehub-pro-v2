@@ -13,7 +13,8 @@ ServiceHub Pro is an AI-powered, multi-tenant SaaS platform that connects custom
 | Docker Compose dev environment | Verified: containers healthy, `/health/ready` returns OK |
 | Authentication: register (customer), login, refresh rotation with reuse detection, logout, `/me`; Argon2id; central permissions | Implemented, 49 automated tests passing (CI result pending first run) |
 | Multi-tenancy: tenant management (platform admin), staff management (tenant admin), PostgreSQL row-level security on `tenants` and `tenant_memberships`, restricted DB role | Implemented, 86 automated tests passing (14 run against real PostgreSQL); CI result pending first run |
-| Services, technicians, bookings, payments, reviews | Planned (Phases 5-6) |
+| Service catalog (categories, services, public marketplace search), technician profiles and skills, customer addresses; row-level security on every new table | Implemented (Phase 5A), 114 automated tests passing locally (27 on real PostgreSQL); CI result pending first run |
+| Bookings (5B), payments, reviews (6) | Planned |
 | AI assistant | Planned (Phase 7) |
 | React frontend | Planned (Phase 8) |
 | Redis | Deferred until needed |
@@ -47,8 +48,21 @@ Isolation is enforced twice: queries filter by the caller's verified tenant, and
 security independently hides other tenants' rows (see [docs/architecture.md](docs/architecture.md)).
 Rows other tenants own are indistinguishable from rows that do not exist (404).
 
-Known limits: only `tenants` and `tenant_memberships` are tenant-scoped so far; each later table
-(services, bookings, ...) must get its own policy in its migration. No audit log yet.
+## Catalog, technicians and addresses API (Phase 5A)
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /api/v1/catalog/services?q=&tenant=&limit=&offset=`, `GET /api/v1/catalog/services/{id}` | Anyone (no login) | Marketplace: ACTIVE services of ACTIVE companies in ACTIVE categories only |
+| `POST/GET/PATCH /api/v1/tenant/categories`, `POST/GET/PATCH /api/v1/tenant/services` | Tenant admin | Manage own catalog (prices are integer minor units, e.g. `49900` = 499.00) |
+| `GET /api/v1/tenant/technicians[/{id}]`, `PATCH .../{id}` (verify, availability), `PUT .../{id}/skills` | Tenant admin | Manage own technicians; skills must be categories of the same tenant |
+| `GET/PATCH /api/v1/technician/me` | Technician | Own phone, bio, availability (a technician cannot verify themselves) |
+| `POST/GET /api/v1/addresses`, `DELETE /api/v1/addresses/{id}` | Customer | Own saved addresses (max 10) |
+
+Creating a TECHNICIAN member now also creates a `pending` technician profile.
+
+Known limits: bookings, payments and reviews are not built yet and each will need its own policy in
+its migration. `users` and `refresh_tokens` have no row-level security (application-layer checks
+only). No audit log, login rate limiting, password reset or email verification yet.
 
 ## Repository layout
 

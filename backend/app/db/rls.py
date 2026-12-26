@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session, SessionTransaction
 _SET_CONTEXT = text(
     "SELECT set_config('app.user_id', :user_id, true),"
     " set_config('app.tenant_id', :tenant_id, true),"
-    " set_config('app.is_platform_admin', :platform, true)"
+    " set_config('app.is_platform_admin', :platform, true),"
+    " set_config('app.public_read', :public_read, true)"
 )
 
 
@@ -29,12 +30,15 @@ def set_rls_context(
     user_id: uuid.UUID | None = None,
     tenant_id: uuid.UUID | None = None,
     platform: bool = False,
+    public_read: bool = False,
 ) -> None:
     """Set who is acting. Call only with values taken from verified credentials."""
     context = {
         "user_id": str(user_id) if user_id else "",
         "tenant_id": str(tenant_id) if tenant_id else "",
         "platform": "true" if platform else "false",
+        # Lets the unauthenticated public catalog read active listings (and nothing else).
+        "public_read": "true" if public_read else "false",
     }
     db.info["rls"] = context
     if db.in_transaction():

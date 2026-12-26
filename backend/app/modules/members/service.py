@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.permissions import Role
 from app.modules.auth.dependencies import Principal
 from app.modules.auth.service import add_user
 from app.modules.members.schemas import MemberCreate, MemberOut, MemberUpdate
+from app.modules.technicians.models import Technician
 from app.modules.tenants.models import TenantMembership
 from app.modules.users.models import User
 
@@ -33,6 +35,9 @@ def create_member(db: Session, principal: Principal, data: MemberCreate) -> Memb
     user = add_user(db, email=data.email, password=data.password, full_name=data.full_name)
     membership = TenantMembership(user_id=user.id, tenant_id=principal.tenant_id, role=data.role)
     db.add(membership)
+    if data.role == Role.TECHNICIAN:
+        db.flush()
+        db.add(Technician(tenant_id=principal.tenant_id, user_id=user.id))
     db.commit()
     return _out(membership, user)
 

@@ -110,3 +110,19 @@ Policies:
 Verified by tests on real PostgreSQL: the app role is unprivileged; no context returns nothing; Tenant A cannot read, insert, update, delete or move rows of Tenant B; context survives commits; context does not leak through a reused pooled connection; and an endpoint that forgets its tenant filter still cannot leak (RLS alone stops it). Turning RLS off makes 10 of those 14 tests fail, which shows they detect a regression.
 
 Operational notes: creating the role needs superuser or `CREATEROLE` (the Docker and CI `POSTGRES_USER` is a superuser). On a managed database, create `servicehub_app` once by hand. The migration sets the role's password only when it creates the role and never overwrites an existing one, because a role is shared by every database on the server. To rotate it: `ALTER ROLE servicehub_app PASSWORD '...'`, then update `APP_DB_PASSWORD` and `APP_DATABASE_URL`. In production, `APP_DATABASE_URL` must differ from `DATABASE_URL` and the development passwords are rejected.
+
+
+## Catalog, technicians and addresses (Phase 5A, implemented)
+
+New tables, all with `ENABLE` + `FORCE ROW LEVEL SECURITY` in migration `0004`:
+
+| Table | Read | Write |
+|---|---|---|
+| `service_categories` | my tenant, platform admin, or (active, and active tenant) for signed-in users / public-read | my tenant only (not even platform admin) |
+| `services` | same, plus the category must be active | my tenant only |
+| `technicians`, `technician_skills` | my tenant or platform admin; never public | my tenant only |
+| `addresses` | the owning user only (not tenant admins, not platform admin, not public) | the owning user only |
+
+Marketplace rule: an ACTIVE tenant's ACTIVE listings are public data. A signed-in user of any tenant, or an anonymous request (`app.public_read` transaction setting, set only by the public catalog routes), can read them; drafts, inactive rows and suspended tenants stay hidden. `tenants_read` was widened the same way, so the existing "Tenant B is invisible to Tenant A" tests now use a *suspended* tenant to prove hiding; memberships stay strictly isolated.
+
+Same-tenant integrity is enforced by the database: composite foreign keys `(tenant_id, id)` make it impossible for a service to point at another tenant's category, or a technician skill to link across tenants, even through the owner connection. Money is stored as integer minor units with a CHECK that it is not negative.
