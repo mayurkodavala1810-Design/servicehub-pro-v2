@@ -1,7 +1,8 @@
 """Tenant context for PostgreSQL row-level security.
 
-The policies read three transaction-local settings: app.user_id, app.tenant_id and
-app.is_platform_admin. They are set with set_config(..., is_local=true), so PostgreSQL clears them
+The policies read transaction-local settings: app.user_id, app.tenant_id,
+app.is_platform_admin, app.public_read and app.role. They are set with
+set_config(..., is_local=true), so PostgreSQL clears them
 when the transaction ends and they cannot leak to the next user of a pooled connection. Because a
 service may commit mid-request, a session event re-applies them at the start of every transaction.
 """
@@ -15,7 +16,8 @@ _SET_CONTEXT = text(
     "SELECT set_config('app.user_id', :user_id, true),"
     " set_config('app.tenant_id', :tenant_id, true),"
     " set_config('app.is_platform_admin', :platform, true),"
-    " set_config('app.public_read', :public_read, true)"
+    " set_config('app.public_read', :public_read, true),"
+    " set_config('app.role', :role, true)"
 )
 
 
@@ -31,6 +33,7 @@ def set_rls_context(
     tenant_id: uuid.UUID | None = None,
     platform: bool = False,
     public_read: bool = False,
+    role: str | None = None,
 ) -> None:
     """Set who is acting. Call only with values taken from verified credentials."""
     context = {
@@ -39,6 +42,8 @@ def set_rls_context(
         "platform": "true" if platform else "false",
         # Lets the unauthenticated public catalog read active listings (and nothing else).
         "public_read": "true" if public_read else "false",
+        # The caller's VERIFIED role. Lets policies tell a technician from a tenant admin.
+        "role": role or "",
     }
     db.info["rls"] = context
     if db.in_transaction():

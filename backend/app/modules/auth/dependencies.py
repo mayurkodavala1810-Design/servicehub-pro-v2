@@ -89,6 +89,7 @@ def get_principal(
         user_id=user.id,
         tenant_id=tenant_id,
         platform=role is Role.PLATFORM_ADMIN,
+        role=role.value,
     )
     return Principal(user.id, user.email, user.full_name, role, tenant_id)
 

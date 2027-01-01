@@ -14,7 +14,8 @@ ServiceHub Pro is an AI-powered, multi-tenant SaaS platform that connects custom
 | Authentication: register (customer), login, refresh rotation with reuse detection, logout, `/me`; Argon2id; central permissions | Implemented, 49 automated tests passing (CI result pending first run) |
 | Multi-tenancy: tenant management (platform admin), staff management (tenant admin), PostgreSQL row-level security on `tenants` and `tenant_memberships`, restricted DB role | Implemented, 86 automated tests passing (14 run against real PostgreSQL); CI result pending first run |
 | Service catalog (categories, services, public marketplace search), technician profiles and skills, customer addresses; row-level security on every new table | Implemented (Phase 5A), 114 automated tests passing locally (27 on real PostgreSQL); CI result pending first run |
-| Bookings (5B), payments, reviews (6) | Planned |
+| Bookings: create, confirm, assign, accept/reject, start, complete, cancel; state machine; append-only history; price and address snapshots; row-level security | Implemented (Phase 5B), 304 automated tests passing locally (45 on real PostgreSQL); CI result pending first run |
+| Payments, reviews (6) | Planned |
 | AI assistant | Planned (Phase 7) |
 | React frontend | Planned (Phase 8) |
 | Redis | Deferred until needed |
@@ -60,8 +61,23 @@ Rows other tenants own are indistinguishable from rows that do not exist (404).
 
 Creating a TECHNICIAN member now also creates a `pending` technician profile.
 
-Known limits: bookings, payments and reviews are not built yet and each will need its own policy in
-its migration. `users` and `refresh_tokens` have no row-level security (application-layer checks
+## Bookings API (Phase 5B)
+
+Status flow: `PENDING -> CONFIRMED -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> COMPLETED`. A technician can hand an ASSIGNED job back (`ASSIGNED -> CONFIRMED`). `PENDING`, `CONFIRMED`, `ASSIGNED` and `ACCEPTED` bookings can be cancelled; nothing can be cancelled once work has started.
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `POST /api/v1/bookings` (`service_id`, `address_id`, `scheduled_at`, `notes`) | Customer | Book a service at one of your saved addresses. Tenant, price and status are never accepted from the client |
+| `GET /api/v1/bookings[?status=]`, `GET /api/v1/bookings/{id}`, `POST /api/v1/bookings/{id}/cancel` | Customer | Own bookings, with status history |
+| `GET /api/v1/tenant/bookings[?status=&technician_id=]`, `GET .../{id}` | Tenant admin | The company's bookings (customer name and email visible) |
+| `POST /api/v1/tenant/bookings/{id}/confirm`, `/assign` (`technician_id`), `/unassign`, `/cancel` | Tenant admin | Assignment needs a technician who is verified, available and skilled in the service's category |
+| `GET /api/v1/technician/jobs[?status=]`, `GET .../{id}` | Technician | Only jobs assigned to you (customer name and address, never email) |
+| `POST /api/v1/technician/jobs/{id}/accept`, `/reject`, `/start`, `/complete` | Technician | Work the job |
+
+Invalid moves return `409 invalid_transition`; someone else's booking looks like a missing one (`404`).
+
+Known limits: payments and reviews are not built yet and each will need its own policy in its
+migration. Bookings have no reschedule endpoint and no notifications yet. The database guarantees *who* may change a booking and that finished bookings and booking details never change; the *order* of moves (for example, skipping ACCEPTED) is enforced by the application's state machine, not by the database. `users` and `refresh_tokens` have no row-level security (application-layer checks
 only). No audit log, login rate limiting, password reset or email verification yet.
 
 ## Repository layout

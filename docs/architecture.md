@@ -126,3 +126,24 @@ New tables, all with `ENABLE` + `FORCE ROW LEVEL SECURITY` in migration `0004`:
 Marketplace rule: an ACTIVE tenant's ACTIVE listings are public data. A signed-in user of any tenant, or an anonymous request (`app.public_read` transaction setting, set only by the public catalog routes), can read them; drafts, inactive rows and suspended tenants stay hidden. `tenants_read` was widened the same way, so the existing "Tenant B is invisible to Tenant A" tests now use a *suspended* tenant to prove hiding; memberships stay strictly isolated.
 
 Same-tenant integrity is enforced by the database: composite foreign keys `(tenant_id, id)` make it impossible for a service to point at another tenant's category, or a technician skill to link across tenants, even through the owner connection. Money is stored as integer minor units with a CHECK that it is not negative.
+
+
+## Bookings (Phase 5B, implemented)
+
+Tables `bookings` and `booking_status_history`, migration `0005`. The API sets a verified `app.role` setting next to the user and tenant, so policies can tell a customer, a tenant admin and a technician apart.
+
+| Who | Read | Write |
+|---|---|---|
+| Customer (no tenant context) | own bookings, across companies | create a PENDING, unassigned booking for themself for an active service; move their own booking to CANCELLED only |
+| Tenant admin | all bookings of their company | update within their company |
+| Technician | only bookings assigned to them | move their own job (ASSIGNED, ACCEPTED, IN_PROGRESS) to accepted / in progress / completed, or hand it back (CONFIRMED) |
+| Platform admin | none (customer addresses are personal data) | none |
+| Anyone | nobody can delete a booking |  |
+
+History rows are readable wherever the booking is, insertable only as yourself with your own role, and can never be updated or deleted.
+
+Database-level integrity (holds even if application code is wrong): composite foreign keys keep service and technician in the booking's tenant; a CHECK ties status to technician presence; a trigger makes tenant, customer, service, schedule, notes, price and address snapshot immutable and freezes COMPLETED and CANCELLED bookings.
+
+Why hand-back keeps `technician_id`: PostgreSQL requires an updated row to remain visible to the user who updated it. If a technician cleared their own link, the update would be refused. So the row stays linked (status CONFIRMED) until the admin reassigns, un-assigns or cancels it; the API hides it from the technician immediately, and the database ends their access at that point.
+
+The state machine lives in `app/modules/bookings/state_machine.py` as a table of (from, to) moves and the actors allowed to make each; a test checks all 7 x 7 x 3 combinations against it.

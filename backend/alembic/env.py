@@ -11,6 +11,7 @@ from app.db.base import Base
 # Import every model module so autogenerate can see its tables.
 from app.modules.addresses import models as _address_models  # noqa: F401, E402
 from app.modules.auth import models as _auth_models  # noqa: F401, E402
+from app.modules.bookings import models as _booking_models  # noqa: F401, E402
 from app.modules.catalog import models as _catalog_models  # noqa: F401, E402
 from app.modules.technicians import models as _technician_models  # noqa: F401, E402
 from app.modules.tenants import models as _tenant_models  # noqa: F401, E402
